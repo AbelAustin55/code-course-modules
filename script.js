@@ -22,7 +22,49 @@ const MODULE_API_BASE =
  * to it on iOS if fetching is blocked or the file is too large.
  * This is a test-only change, not a guarantee of iOS download behaviour.
  */
+// Verified first-semester path corrections. Keys are exact original catalogue
+// paths; values were matched in the intended folder and range-tested as PDFs.
+const verifiedFirstSemesterPathOverrides = new Map(Object.entries({
+  "/BUSINESS/2YR BCOM YR1 LEVEL 300 _ LEVEL 400/ACCOUNTING LEVEL 400/Advanced Accounting 1 (rev'd) 2015.pdf": "/BUSINESS/2YR BCOM YR1 LEVEL 300 _ LEVEL 400/ACCOUNTING LEVEL 400/Advanced Accounting 1 (rev_d) 2015.pdf",
+  "/BUSINESS/2YR DCO LEVEL 100/ACCOUNTING OPTION/Business_Law_I.pdf": "/BUSINESS/2YR DCO LEVEL 100/ACCOUNTING OPTION/Business_Law_ I.pdf",
+  "/BUSINESS/2YR DCO LEVEL 100/MANAGEMENT OPTION/Business_Law_I.pdf": "/BUSINESS/2YR DCO LEVEL 100/MANAGEMENT OPTION/Business_Law_ I.pdf",
+  "/BUSINESS/3YR BCOM YR1 LEVEL 200/ACCOUNTING LEVEL 200/Business_Law_I.pdf": "/BUSINESS/3YR BCOM YR1 LEVEL 200/ACCOUNTING LEVEL 200/Business_Law_ I.pdf",
+  "/BUSINESS/3YR BCOM YR1 LEVEL 200/FINANCE LEVEL 200/Business_Law_I.pdf": "/BUSINESS/3YR BCOM YR1 LEVEL 200/FINANCE LEVEL 200/Business_Law_ I.pdf",
+  "/BUSINESS/3YR BCOM YR1 LEVEL 200/HRM LEVEL 200/Business_Law_I.pdf": "/BUSINESS/3YR BCOM YR1 LEVEL 200/HRM LEVEL 200/Business_Law_ I.pdf",
+  "/BUSINESS/3YR BCOM YR1 LEVEL 200/MANAGEMENT LEVEL 200/Business_Law_I.pdf": "/BUSINESS/3YR BCOM YR1 LEVEL 200/MANAGEMENT LEVEL 200/Business_Law_ I.pdf",
+  "/BUSINESS/3YR BCOM YR1 LEVEL 200/MARKETING LEVEL 200/Business_Law_I.pdf": "/BUSINESS/3YR BCOM YR1 LEVEL 200/MARKETING LEVEL 200/Business_Law_ I.pdf",
+  "/BUSINESS/3YR BCOM YR1 LEVEL 200/PSCM LEVEL 200/Business_Law_I.pdf": "/BUSINESS/3YR BCOM YR1 LEVEL 200/PSCM LEVEL 200/Business_Law_ I.pdf",
+  "/BUSINESS/3YR BCOM YR1 LEVEL 300 _ LEVEL 400/ACCOUNTING LEVEL 400/Advanced Accounting 1 (rev'd) 2015.pdf": "/BUSINESS/3YR BCOM YR1 LEVEL 300 _ LEVEL 400/ACCOUNTING LEVEL 400/Advanced Accounting 1 (rev_d) 2015.pdf",
+  "/BUSINESS/4YR BCOM  100,200,300, 400/YR2 LEVEL 200/ACCOUNTING LEVEL 200/Business_Law_I.pdf": "/BUSINESS/4YR BCOM  100,200,300, 400/YR2 LEVEL 200/ACCOUNTING LEVEL 200/Business_Law_ I.pdf",
+  "/BUSINESS/4YR BCOM  100,200,300, 400/YR2 LEVEL 200/FINANCE LEVEL 200/Business_Law_I.pdf": "/BUSINESS/4YR BCOM  100,200,300, 400/YR2 LEVEL 200/FINANCE LEVEL 200/Business_Law_ I.pdf",
+  "/BUSINESS/4YR BCOM  100,200,300, 400/YR2 LEVEL 200/HRM LEVEL 200/Business_Law_I.pdf": "/BUSINESS/4YR BCOM  100,200,300, 400/YR2 LEVEL 200/HRM LEVEL 200/Business_Law_ I.pdf",
+  "/BUSINESS/4YR BCOM  100,200,300, 400/YR2 LEVEL 200/MANAGEMENT LEVEL 200/Business_Law_I.pdf": "/BUSINESS/4YR BCOM  100,200,300, 400/YR2 LEVEL 200/MANAGEMENT LEVEL 200/Business_Law_ I.pdf",
+  "/BUSINESS/4YR BCOM  100,200,300, 400/YR2 LEVEL 200/MARKETING LEVEL 200/Business_Law_I.pdf": "/BUSINESS/4YR BCOM  100,200,300, 400/YR2 LEVEL 200/MARKETING LEVEL 200/Business_Law_ I.pdf",
+  "/BUSINESS/4YR BCOM  100,200,300, 400/YR2 LEVEL 200/PSCM LEVEL 200/Business_Law_I.pdf": "/BUSINESS/4YR BCOM  100,200,300, 400/YR2 LEVEL 200/PSCM LEVEL 200/Business_Law_ I.pdf",
+  "/BUSINESS/4YR BCOM  100,200,300, 400/YR4 LEVEL 400/ACCOUNTING LEVEL 400/Advanced Accounting 1 (rev'd) 2015.pdf": "/BUSINESS/4YR BCOM  100,200,300, 400/YR4 LEVEL 400/ACCOUNTING LEVEL 400/Advanced Accounting 1 (rev_d) 2015.pdf",
+  "/BUSINESS/4YR BCOM  100,200,300, 400/YR4 LEVEL 400/MANAGEMENT LEVEL 400/Leadership_Org_Dev.pdf": "/BUSINESS/4YR BCOM  100,200,300, 400/YR4 LEVEL 400/MANAGEMENT LEVEL 400/Leadership__Org_Dev.pdf",
+  "/EDUCATION/BED ACCOUNTING/Bed_ACCT_400/Advanced Accounting 1 (rev'd) 2015.pdf": "/EDUCATION/BED ACCOUNTING/Bed_ACCT_400/Advanced Accounting 1 (rev_d) 2015.pdf",
+  "/EDUCATION/BJHSE ICT & MATHS/BJHSE_ICT_&_MATHS_L400/ EBS451D Information Systems Mgt.pdf": "/EDUCATION/BJHSE ICT & MATHS/BJHSE_ICT_&_MATHS_L400/EBS451D Information Systems Mgt.pdf",
+  "/MATHS & SCIENCE/ 4 YEAR BACHELOR OF EDUCATION (MATHEMATICS)(100, 200, 300, 400)/LEVEL 100 BACHELOR OF EDUCATION (MATHEMATICS)/MATHEMATICS & ACCOUNTING OPTION/Advanced Accounting 1 (rev'd) 2015.pdf": "/MATHS & SCIENCE/4 YEAR BACHELOR OF EDUCATION (MATHEMATICS)(100, 200, 300, 400)/LEVEL 100 BACHELOR OF EDUCATION (MATHEMATICS)/MATHEMATICS & ACCOUNTING OPTION/Advanced Accounting 1 (rev_d) 2015.pdf"
+}));
+function verifiedModuleUrl(path) {
+    if (!verifiedFirstSemesterPathOverrides.has(path)) return null;
+    return MODULE_API_BASE + "/module/view?" + new URLSearchParams({
+        semester: "first", path: verifiedFirstSemesterPathOverrides.get(path)
+    }).toString();
+}
+function correctedModuleDownloadUrl(url) {
+    try {
+        const parsed = new URL(url, window.location.href);
+        if (parsed.origin !== new URL(MODULE_API_BASE).origin ||
+            parsed.pathname !== "/module/view" ||
+            parsed.searchParams.get("semester") !== "first") return url;
+        return verifiedModuleUrl(parsed.searchParams.get("path")) || url;
+    } catch (_) { return url; }
+}
+
 function downloadCoDEModule(url) {
+    url = correctedModuleDownloadUrl(url);
     const isIOS = /iPad|iPhone|iPod/i.test(navigator.userAgent) ||
         (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
     let resolved;
@@ -3708,6 +3750,8 @@ function mathsScienceClearNotice() {
     if(el)el.remove();
 }
 async function mathsScienceResolvePdf(anticipatedPath, context) {
+    const verifiedUrl = verifiedModuleUrl(anticipatedPath);
+    if (verifiedUrl) return verifiedUrl;
     if(mathsScienceResolvedDownloads.has(anticipatedPath))
         return mathsScienceResolvedDownloads.get(anticipatedPath);
     const filename=anticipatedPath.split("/").pop();
