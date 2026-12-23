@@ -15,13 +15,6 @@ const PLACEHOLDER_LINK =
 const MODULE_API_BASE =
     "https://api.codemodules.dedyn.io";
 
-/*
- * Experimental iOS download path. Safari sometimes previews PDFs even when
- * the API returns Content-Disposition: attachment.
- * Keep normal attachment navigation on all other platforms, and fall back
- * to it on iOS if fetching is blocked or the file is too large.
- * This is a test-only change, not a guarantee of iOS download behaviour.
- */
 // Verified first-semester path corrections. Keys are exact original catalogue
 // paths; values were matched in the intended folder and range-tested as PDFs.
 const verifiedFirstSemesterPathOverrides = new Map(Object.entries({
@@ -63,69 +56,67 @@ function correctedModuleDownloadUrl(url) {
     } catch (_) { return url; }
 }
 
-function downloadCoDEModule(url) {
-    url = correctedModuleDownloadUrl(url);
-    const isIOS = /iPad|iPhone|iPod/i.test(navigator.userAgent) ||
-        (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-    let resolved;
+const activeModuleDownloads = new Set();
+
+async function downloadCoDEModule(url) {
+    const target = new URL(correctedModuleDownloadUrl(url), window.location.href);
+    if (target.origin !== new URL(MODULE_API_BASE).origin || target.pathname !== "/module/view") {
+        return window.location.assign(url);
+    }
+    if (activeModuleDownloads.has(target.href)) return;
+    activeModuleDownloads.add(target.href);
+    const filename = (target.searchParams.get("path")?.split("/").pop() || "course-module.pdf")
+        .replace(/[\x00-\x1f\\/:*?"<>|]/g, "_");
+    let tray = document.getElementById("module-downloads");
+    if (!tray) {
+        tray = document.createElement("div");
+        tray.id = "module-downloads";
+        tray.style.cssText = "position:fixed;bottom:16px;right:16px;z-index:10000;width:min(370px,90vw);max-height:45vh;overflow:auto";
+        document.body.appendChild(tray);
+    }
+    const notice = document.createElement("div");
+    notice.style.cssText = "background:#10294d;color:white;padding:14px;border-radius:10px;margin-top:6px;overflow-wrap:anywhere;font:15px/1.5 system-ui";
+    const status = document.createElement("span");
+    status.setAttribute("role", "status");
+    status.textContent = "Preparing " + filename + "…";
+    notice.append(status);
+    tray.append(notice);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 180000);
+    let objectUrl;
     try {
-        resolved = new URL(url, window.location.href);
-    } catch (_) {
-        return window.location.assign(url);
+        const response = await fetch(target.href, {credentials:"omit", signal:controller.signal});
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const file = await response.blob();
+        if (!(await file.slice(0, 1024).text()).includes("%PDF-")) throw new Error("Invalid PDF");
+        objectUrl = URL.createObjectURL(file.slice(0, file.size, "application/octet-stream"));
+        const link = document.createElement("a");
+        link.href = objectUrl;
+        link.download = filename;
+        link.textContent = "Save PDF";
+        link.style.cssText = "color:white;text-decoration:underline;font-weight:bold";
+        status.textContent = filename + " is ready. ";
+        notice.append(link);
+        link.click();
+    } catch (error) {
+        status.textContent = filename + " could not be downloaded (" +
+            (error.name === "AbortError" ? "timed out" : error.message) + "). ";
+        const retry = document.createElement("button");
+        retry.textContent = "Retry";
+        retry.onclick = () => { notice.remove(); downloadCoDEModule(target.href); };
+        notice.append(retry);
+    } finally {
+        clearTimeout(timeout);
+        activeModuleDownloads.delete(target.href);
+        const close = document.createElement("button");
+        close.textContent = "Dismiss";
+        close.style.marginLeft = "10px";
+        close.onclick = () => notice.remove();
+        notice.append(close);
+        setTimeout(() => notice.remove(), 30000);
+        if (objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl), 90000);
     }
-    const api = new URL(MODULE_API_BASE);
-    if (!isIOS || resolved.origin !== api.origin ||
-        resolved.pathname !== "/module/view") {
-        return window.location.assign(url);
-    }
-
-    // Limit peak in-memory PDF buffering on phones; larger files use the
-    // existing server-controlled attachment response instead.
-    const maxBytes = 80 * 1024 * 1024;
-    (async () => {
-        try {
-            const response = await fetch(resolved.href, {
-                method: "GET",
-                mode: "cors",
-                credentials: "omit",
-                cache: "no-store"
-            });
-            if (!response.ok) throw new Error("PDF HTTP " + response.status);
-            const length = Number(response.headers.get("Content-Length") || 0);
-            if (length > maxBytes) {
-                if (response.body) await response.body.cancel();
-                window.location.assign(url);
-                return;
-            }
-            const pdf = await response.blob();
-            if (!pdf.size || pdf.size > maxBytes) {
-                window.location.assign(url);
-                return;
-            }
-            const filename = decodeURIComponent(
-                resolved.searchParams.get("path")?.split("/").pop() ||
-                "course-module.pdf"
-            ).replace(/[\r\n/\\]/g, "_");
-            const blobUrl = URL.createObjectURL(
-                new Blob([pdf], { type: "application/octet-stream" })
-            );
-            const a = document.createElement("a");
-            a.href = blobUrl;
-            a.download = filename;
-            a.style.display = "none";
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-        } catch (error) {
-            console.warn("iOS download fallback:", error);
-            window.location.assign(url);
-        }
-    })();
 }
-
-
-
 /*
 Each course uses:
 
@@ -4269,7 +4260,7 @@ const businessLevel200CommonCourses = [
     { code: "SBU201D", title: "Quantitative Methods I", filename: "Quantitative_Methods_1.pdf" },
     { code: "SBU205D", title: "Principles of Management", filename: "Principles_of_Management_1.pdf" },
     { code: "", title: "Human Resource Mgt. (Revised) 2016", filename: "Human Resource Mgt. (Revised) 2016.pdf" },
-    { code: "", title: "Business Law I", filename: "Business_Law_I.pdf" },
+    { code: "", title: "Business Law I", filename: "Business_Law_ I.pdf" },
     { code: "SBU207D", title: "Business Communication", filename: "Bus._communication.pdf" }
 ];
 
@@ -4478,7 +4469,10 @@ const businessLevel400Courses = {
 const dcoYear2Level200Courses = {
     "Accounting Option": [
         { code: "", title: "Taxation", unitFolder: "Taxation/", folderPending: true, folderSearchTerm: "Taxation" },
-        { code: "", title: "Business Law Module Reviewed", unitFolder: "Business Law Module Reviewed/", folderPending: true, folderSearchTerm: "Business Law" },
+        { code: "", title: "Business Law Module Reviewed", unitFolder: "Business Law Module Reviewed/",
+          units: Array.from({length: 6}, (_, i) => ({
+              number: i + 1, filename: "UNIT " + (i + 1) + " BUSINESS LAW MODULE REVIEWED.pdf"
+          })) },
         { code: "SBU201D", title: "Quantitative Methods I", filename: "Quantitative_Methods_1.pdf" },
         { code: "SBU205D", title: "Principles of Management I", filename: "Principles_of_Management_1.pdf" },
         { code: "", title: "Financial Reporting I", filename: "Financial_Reporting_I.pdf" },
@@ -4523,7 +4517,9 @@ const dcoYear3Level200Courses = {
     ],
     "Management Option": [
         { code: "", title: "Business Law Module Reviewed", unitFolder: "Business Law Module Reviewed/",
-          folderPending: true, folderSearchTerm: "Business Law" },
+          units: Array.from({length: 6}, (_, i) => ({
+              number: i + 1, filename: "UNIT " + (i + 1) + " BUSINESS LAW MODULE REVIEWED.pdf"
+          })) },
         { code: "SBU201D", title: "Quantitative Methods I",
           filename: "Quantitative_Methods_1.pdf" },
         { code: "", title: "Principles of Corporate Governance and Ethics",
@@ -4678,7 +4674,7 @@ const threeYearBcomYr1Level200Courses = {
         { code: "SBU205D", title: "Principles of Management I", filename: "Principles_of_Management_1.pdf" },
         { code: "", title: "Human Resource Management", filename: "Human Resource Mgt. (Revised) 2016.pdf" },
         { code: "", title: "Financial Reporting I", filename: "Financial_Reporting_I.pdf" },
-        { code: "", title: "Business Law I", filename: "Business_Law_I.pdf" },
+        { code: "", title: "Business Law I", filename: "Business_Law_ I.pdf" },
         { code: "SBU207D", title: "Business Communication", filename: "Bus._communication.pdf" }
     ],
     "Finance": businessLevel200Courses["Finance"].map(item => ({ ...item })),
@@ -4721,7 +4717,7 @@ const twoYearDcoLevel100Modules = [
     { code: "INF101D", title: "Introduction to Computing", filename: "INF 101D Introduction to Computing.pdf" },
     { code: "ASP101D", title: "Core African Studies", filename: "Core-African_Studies.pdf" },
     { code: "CMS107D", title: "Communicative Skills 1", filename: "Communicative_Skills_1.pdf" },
-    { code: "", title: "Business Law I", filename: "Business_Law_I.pdf" }
+    { code: "", title: "Business Law I", filename: "Business_Law_ I.pdf" }
 ];
 
 const twoYearDcoLevel100Courses = Object.fromEntries(
